@@ -30,9 +30,12 @@ const client = new Client({
 });
 
 // ========== 4. QR CODE ==========
+let lastQR = null; // ✅ NAYA - QR ko save karne ke liye
+
 client.on('qr', (qr) => {
   console.log('QR Code Aa Gaya, Scan Karo!');
   qrcode.generate(qr, { small: true });
+  lastQR = qr; // ✅ NAYA - QR ko save kar liya
 });
 
 client.on('loading_screen', (percent, message) => {
@@ -41,6 +44,7 @@ client.on('loading_screen', (percent, message) => {
 
 client.on('authenticated', () => {
   console.log('✅ Login Ho Gaya!');
+  lastQR = null; // ✅ NAYA - Login ho gaya to QR hata do
 });
 
 client.on('auth_failure', (msg) => {
@@ -137,10 +141,20 @@ client.on('message', async (msg) => {
 // ========== 7. BOT CHALAO ==========
 client.initialize();
 
-// ========== 8. RENDER KE LIYE DUMMY SERVER - ISKO MAT HATANA ==========
+// ========== 8. RENDER KE LIYE SERVER + QR LINK - ISKO MAT HATANA ==========
 const http = require('http');
 const PORT = process.env.PORT || 10000;
 http.createServer((req, res) => {
+  // ✅ NAYA - /qr kholne pe QR Image dikhega
+  if (req.url === '/qr') {
+    if (!lastQR) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<h2>QR Abhi Nahi Aaya, Ya Bot Pehle Se Login Hai ✅<br>10 Sec Baad Refresh Karo...</h2>');
+    }
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(lastQR)}`;
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end(`<h2>WhatsApp QR Scan Karo</h2><img src="${qrUrl}" style="width:300px;height:300px;" /><p>Refresh karne pe naya QR aayega</p>`);
+  }
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('Bot Chal Raha Hai! ✅');
 }).listen(PORT, () => {
