@@ -1,0 +1,15 @@
+services:
+    - type: web
+    name: whatsapp-bot
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    disk:
+      name: whatsapp-auth
+      mountPath: /app/.wwebjs_auth
+      sizeGB: 1
+    envVars:
+            - key: CHROME_PATH
+        value: /usr/bin/google-chrome-stable
+            - key: NODE_ENV
+        value: production
