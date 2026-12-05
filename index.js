@@ -7,14 +7,13 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 // ========== 2. GEMINI SETUP ==========
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-// ✅ Ye Nayi Hai - Google Ne Khud Bola Hai
 const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
 
 // ========== 3. WHATSAPP CLIENT SETUP ==========
 const client = new Client({
   authStrategy: new LocalAuth(),
   puppeteer: {
-    headless: true, // true = Chrome nahi dikhega, false = Chrome dikhega
+    headless: true,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -24,55 +23,62 @@ const client = new Client({
       '--no-zygote',
       '--disable-gpu'
     ],
-    // ✅ RENDER KE LIYE BADLA HAI - Laptop wala rasta hataya
     executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable',
   }
 });
 
-// ========== 4. QR CODE ==========
-let lastQR = null; // ✅ NAYA - QR ko save karne ke liye
+// ========== 4. QR CODE + STATUS ==========
+let lastQR = null;
+let botStatus = "Bot Start Ho Raha Hai..."; // ✅ NAYA - Status batayega kaha atka hai
 
 client.on('qr', (qr) => {
   console.log('QR Code Aa Gaya, Scan Karo!');
   qrcode.generate(qr, { small: true });
-  lastQR = qr; // ✅ NAYA - QR ko save kar liya
+  lastQR = qr;
+  botStatus = "QR Aa Gaya Hai - Scan Karo";
 });
 
 client.on('loading_screen', (percent, message) => {
   console.log('Loading:', percent, message);
+  botStatus = `Loading: ${percent}% - ${message}`;
 });
 
 client.on('authenticated', () => {
   console.log('✅ Login Ho Gaya!');
-  lastQR = null; // ✅ NAYA - Login ho gaya to QR hata do
+  lastQR = null;
+  botStatus = "Login Ho Gaya Hai ✅";
 });
 
 client.on('auth_failure', (msg) => {
   console.log('❌ Login Fail:', msg);
+  botStatus = "Login Fail: " + msg;
+});
+
+client.on('disconnected', (reason) => {
+  console.log('❌ Disconnected:', reason);
+  botStatus = "Disconnected: " + reason;
+  lastQR = null;
 });
 
 // ========== 5. BOT READY ==========
 client.on('ready', () => {
   console.log('✅ Bot Ready Hai! Ab Message Ka Wait Kar Raha Hu...');
+  botStatus = "Bot Ready Hai ✅ - Message Ka Wait Kar Raha Hu";
+  lastQR = null;
 });
 
 // ========== 6. MESSAGE AANE PE KYA KARNA HAI ==========
 client.on('message', async (msg) => {
   try {
-    // Apna khud ka message ignore karo
     if (msg.fromMe) return;
-    // Group ka message ignore karo
     if (msg.from.includes('@g.us')) return;
-    // Khali message ignore karo
     if (!msg.body || msg.body.trim() === "") return;
-    // Photo / Video / Sticker ignore karo
     if (msg.hasMedia) return;
 
     const text = msg.body.toLowerCase().trim();
     const senderName = "Dost";
     console.log(`📩 ${senderName}: ${msg.body}`);
 
-    // --- AGAR 1 CHUNA - PRICE ---
     if (text === '1' || text === '1️⃣' || text.includes('price') || text.includes('rate') || text.includes('kitne ka') || text.includes('cost')) {
       return msg.reply(
         `💰 Price Details:\n\n` +
@@ -83,7 +89,6 @@ client.on('message', async (msg) => {
       );
     }
 
-    // --- AGAR 2 CHUNA - BLOG ---
     if (text === '2' || text === '2️⃣' || text.includes('blog') || text.includes('post') || text.includes('article')) {
       return msg.reply(
         `📝 Latest Blogs:\n\n` +
@@ -93,7 +98,6 @@ client.on('message', async (msg) => {
       );
     }
 
-    // --- AGAR 3 CHUNA - BAAT KARNI HAI ---
     if (text === '3' || text === '3️⃣' || text.includes('baat') || text.includes('call') || text.includes('bhaiya se') || text.includes('human')) {
       return msg.reply(
         `Okay  maine Himanshu ko bata diya hai. Wo thodi der me tumhe khud reply karega. 🙏\n\n` +
@@ -101,7 +105,6 @@ client.on('message', async (msg) => {
       );
     }
 
-    // --- AGAR HI / HELLO BOLA - MENU ---
     if (['hi', 'hello', 'hey', 'hii', 'hlo', 'namaste', 'hola', 'yo', 'good morning', 'good evening'].includes(text) || text.startsWith('hi ') || text.startsWith('hello ')) {
       return msg.reply(
         `Hello 👋 Main Himanshu ka Auto-Reply Bot hu.\n\n` +
@@ -113,20 +116,16 @@ client.on('message', async (msg) => {
       );
     }
 
-    // --- BAAKI SAB KUCH - AI SE JAWAB ---
     console.log('🤖 AI se jawab le raha hu...');
-
     const prompt = `Tum Himanshu ke Personal WhatsApp ke Assistant ho.
     User ka naam ${senderName} hai.
     User ne pucha: "${msg.body}"
-
     Rules:
         - Chhota, friendly, Hindi-English mix me jawab do, 2-3 line me.
         - Agar user ne price pucha to price mat batao, bolo "Price ke liye 1 likho".
         - Agar user ne blog pucha to bolo "Blog ke liye 2 likho".
         - Agar user ne baat karne ko bola to bolo "Baat ke liye 3 likho".
         - Baaki har sawal ka jawab khud se do.`;
-
     const result = await model.generateContent(prompt);
     const aiReply = result.response.text();
     console.log(`🤖 AI Reply: ${aiReply}`);
@@ -141,20 +140,38 @@ client.on('message', async (msg) => {
 // ========== 7. BOT CHALAO ==========
 client.initialize();
 
-// ========== 8. RENDER KE LIYE SERVER + QR LINK - ISKO MAT HATANA ==========
+// ========== 8. AUTO QR SERVER - ISKO MAT HATANA ==========
 const http = require('http');
 const PORT = process.env.PORT || 10000;
 http.createServer((req, res) => {
-  // ✅ NAYA - /qr kholne pe QR Image dikhega
+  // ✅ AUTO QR - 10 Sec me khud Refresh hoga
   if (req.url === '/qr') {
     if (!lastQR) {
       res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end('<h2>QR Abhi Nahi Aaya, Ya Bot Pehle Se Login Hai ✅<br>10 Sec Baad Refresh Karo...</h2>');
+      return res.end(`
+        <h2>QR Ban Raha Hai...</h2>
+        <p><b>Status:</b> ${botStatus}</p>
+        <p>Page khud 10 sec me Refresh hoga, Refresh mat dabao...</p>
+        <script>setTimeout(()=>location.reload(), 10000)</script>
+      `);
     }
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(lastQR)}`;
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    return res.end(`<h2>WhatsApp QR Scan Karo</h2><img src="${qrUrl}" style="width:300px;height:300px;" /><p>Refresh karne pe naya QR aayega</p>`);
+    return res.end(`
+      <h2>WhatsApp QR Scan Karo</h2>
+      <img src="${qrUrl}" style="width:300px;height:300px;" />
+      <p><b>Status:</b> ${botStatus}</p>
+      <p>QR har 10 sec me Auto-Refresh hoga</p>
+      <script>setTimeout(()=>location.reload(), 10000)</script>
+    `);
   }
+
+  // ✅ NAYA - /status khol ke dekho Bot kaha atka hai
+  if (req.url === '/status') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end(`<h2>Bot Status: ${botStatus}</h2><p>QR Hai? ${lastQR ? 'HAAN ✅' : 'NAHI ❌'}</p>`);
+  }
+
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('Bot Chal Raha Hai! ✅');
 }).listen(PORT, () => {
